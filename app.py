@@ -15,75 +15,83 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# 2. CSS limpio y sobrio estilo ChatGPT
+# 2. CSS estilo sidebar limpia (inspirada en Gemini)
 st.markdown(
     """
     <style>
     .stApp {
-        background: #0d1017;
+        background: #0e1117;
         color: #e6edf3;
     }
 
     [data-testid="stSidebar"] {
-        background: #111622;
+        background: #13161d;
         border-right: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     [data-testid="stSidebar"] .block-container {
-        padding-top: 1.2rem;
-        padding-bottom: 1.2rem;
+        padding-top: 1rem;
+        padding-bottom: 1rem;
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
     }
 
     .main .block-container {
-        max-width: 820px;
-        padding-top: 2rem;
+        max-width: 840px;
+        padding-top: 1.8rem;
         padding-bottom: 5rem;
     }
 
-    /* Botón principal en sidebar */
-    .new-chat button {
-        background: #1f6feb !important;
-        color: #ffffff !important;
-        border: 1px solid rgba(255, 255, 255, 0.1) !important;
-        border-radius: 8px !important;
-        font-weight: 600 !important;
+    /* Botón Nuevo chat limpio */
+    .new-chat-wrap button {
+        background: transparent !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        color: #e6edf3 !important;
+        border-radius: 999px !important;
+        font-weight: 500 !important;
+        text-align: left !important;
+        justify-content: flex-start !important;
+        padding: 0.45rem 0.9rem !important;
     }
-    .new-chat button:hover {
-        background: #2b7cff !important;
+    .new-chat-wrap button:hover {
+        background: rgba(255, 255, 255, 0.07) !important;
     }
 
-    /* Items de historial */
-    .chat-row button {
+    /* Lista vertical de conversaciones (sin columnas rotas) */
+    .conv-item button {
+        width: 100% !important;
         text-align: left !important;
         justify-content: flex-start !important;
         background: transparent !important;
-        border: 1px solid transparent !important;
-        border-radius: 8px !important;
+        border: none !important;
+        border-radius: 999px !important;
         color: #c9d1d9 !important;
-        font-size: 0.87rem !important;
-        padding: 0.42rem 0.65rem !important;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-size: 0.86rem !important;
+        font-weight: 400 !important;
+        padding: 0.42rem 0.85rem !important;
+        margin-bottom: 0.12rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
     }
-    .chat-row button:hover {
+    .conv-item button:hover {
         background: rgba(255, 255, 255, 0.06) !important;
-    }
-    .chat-active button {
-        background: rgba(31, 111, 235, 0.18) !important;
-        border-color: rgba(88, 166, 255, 0.35) !important;
         color: #ffffff !important;
+    }
+    .conv-active button {
+        background: rgba(138, 180, 248, 0.16) !important;
+        color: #d2e3fc !important;
         font-weight: 600 !important;
     }
 
-    /* Encabezado limpio */
+    /* Encabezado principal */
     .app-header {
         display: flex;
         align-items: baseline;
         justify-content: space-between;
         gap: 1rem;
-        padding-bottom: 0.9rem;
-        margin-bottom: 1.4rem;
+        padding-bottom: 0.85rem;
+        margin-bottom: 1.3rem;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .app-title {
@@ -98,7 +106,6 @@ st.markdown(
         margin: 0.15rem 0 0 0;
     }
 
-    /* Mensajes */
     [data-testid="stChatMessage"] {
         background: rgba(255, 255, 255, 0.025);
         border: 1px solid rgba(255, 255, 255, 0.06);
@@ -107,17 +114,15 @@ st.markdown(
         margin-bottom: 0.7rem;
     }
 
-    /* Indicador compacto de cuota */
     .quota-box {
         background: rgba(255, 255, 255, 0.03);
         border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 0.55rem 0.75rem;
         font-size: 0.82rem;
         color: #c9d1d9;
         display: flex;
         justify-content: space-between;
-        margin-top: 0.5rem;
     }
     </style>
     """,
@@ -205,16 +210,16 @@ def formato_restante(segundos: float) -> str:
     return f"{mins:02d}:{segs:02d}"
 
 
-def render_countdown_js(reset_at: float, label: str = "Próxima recarga", height: int = 54):
+def render_countdown_js(reset_at: float, label: str = "Recarga", height: int = 46):
     restante = max(0, int(reset_at - time.time()))
     html = f"""
     <div style="
         font-family: system-ui, -apple-system, sans-serif;
         background: rgba(210, 153, 34, 0.14);
-        border: 1px solid rgba(210, 153, 34, 0.4);
+        border: 1px solid rgba(210, 153, 34, 0.38);
         color: #f2cc60;
         padding: 8px 11px;
-        border-radius: 8px;
+        border-radius: 10px;
         font-size: 12.5px;
         display: flex;
         justify-content: space-between;
@@ -257,15 +262,31 @@ def crear_nuevo_chat():
     user_data["chat_activo"] = nuevo_id
 
 
-# 5. Barra lateral ordenada
+# 5. Barra lateral ordenada estilo Gemini
 with st.sidebar:
-    st.markdown('<div class="new-chat">', unsafe_allow_html=True)
-    if st.button("＋ Nuevo chat", use_container_width=True):
+    st.markdown("#### ✨ InvestigaIA")
+
+    st.markdown('<div class="new-chat-wrap">', unsafe_allow_html=True)
+    if st.button("✎  Nuevo chat", use_container_width=True):
         crear_nuevo_chat()
         st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
 
-    st.caption("Recientes")
+    with st.popover("⚙  Modo de análisis", use_container_width=True):
+        modo = st.radio(
+            "Selecciona el estilo",
+            ["Resumen rápido", "Investigación profunda", "Comparador"],
+            index=["Resumen rápido", "Investigación profunda", "Comparador"].index(
+                st.session_state.get("modo_guardado", "Resumen rápido")
+            ),
+        )
+        st.session_state["modo_guardado"] = modo
+
+    modo = st.session_state.get("modo_guardado", "Resumen rápido")
+
+    st.markdown("---")
+    st.caption("Todo")
+
     chats_ordenados = sorted(
         user_data["chats"].items(),
         key=lambda item: item[1]["actualizado"],
@@ -274,29 +295,25 @@ with st.sidebar:
 
     for cid, info in chats_ordenados:
         es_actual = cid == user_data["chat_activo"]
-        col_chat, col_del = st.columns([0.85, 0.15], gap="small")
-        with col_chat:
-            clase = "chat-row chat-active" if es_actual else "chat-row"
-            st.markdown(f'<div class="{clase}">', unsafe_allow_html=True)
-            if st.button(info["titulo"], key=f"sel_{cid}", use_container_width=True):
-                user_data["chat_activo"] = cid
-                st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-        with col_del:
-            if st.button("×", key=f"del_{cid}", help="Eliminar chat"):
-                del user_data["chats"][cid]
-                if not user_data["chats"]:
-                    crear_nuevo_chat()
-                elif user_data["chat_activo"] == cid:
-                    user_data["chat_activo"] = next(iter(user_data["chats"]))
-                st.rerun()
+        clase = "conv-item conv-active" if es_actual else "conv-item"
+        st.markdown(f'<div class="{clase}">', unsafe_allow_html=True)
+        if st.button(info["titulo"], key=f"sel_{cid}", use_container_width=True):
+            user_data["chat_activo"] = cid
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
-    st.divider()
-    modo = st.radio(
-        "Modo",
-        ["Resumen rápido", "Investigación profunda", "Comparador"],
-    )
+    with st.popover("⋮  Gestionar chat activo", use_container_width=True):
+        chat_activo_info = user_data["chats"][user_data["chat_activo"]]
+        st.caption(f"Actual: {chat_activo_info['titulo']}")
+        if st.button("Eliminar este chat", use_container_width=True):
+            del user_data["chats"][user_data["chat_activo"]]
+            if not user_data["chats"]:
+                crear_nuevo_chat()
+            else:
+                user_data["chat_activo"] = next(iter(user_data["chats"]))
+            st.rerun()
 
+    st.markdown("---")
     restantes = max(0, MAX_CONSULTAS - user_data["consultas_usadas"])
     st.markdown(
         f'<div class="quota-box"><span>Consultas</span><b>{restantes}/{MAX_CONSULTAS}</b></div>',
@@ -472,7 +489,7 @@ if pregunta:
 
     if chat_actual["titulo"] == "Nueva investigación" and not es_saludo(pregunta):
         titulo_limpio = pregunta.strip()
-        chat_actual["titulo"] = (titulo_limpio[:30] + "...") if len(titulo_limpio) > 30 else titulo_limpio
+        chat_actual["titulo"] = (titulo_limpio[:34] + "...") if len(titulo_limpio) > 34 else titulo_limpio
 
     chat_actual["actualizado"] = ahora
     mensajes_actuales.append({"role": "user", "content": pregunta})
