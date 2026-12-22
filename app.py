@@ -192,4 +192,4 @@ if pregunta := st.chat_input("¿Qué quieres investigar hoy?"):
 
     with st.chat_message("assistant"):
         ahora = time.time()
-        if user_data["reset_at"] is not None and ahora < user_
+        if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
