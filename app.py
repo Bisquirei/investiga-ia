@@ -163,6 +163,25 @@ if "visita_contada" not in st.session_state:
 
 user_data = store[vid]
 
+# Migración segura si ya existía una sesión vieja en caché
+user_data.setdefault("visitas", 0)
+user_data.setdefault("consultas_usadas", 0)
+user_data.setdefault("reset_at", None)
+
+if "chats" not in user_data or not isinstance(user_data["chats"], dict) or not user_data["chats"]:
+    primer_chat_id = uuid.uuid4().hex[:8]
+    mensajes_previos = user_data.pop("mensajes", [])
+    user_data["chats"] = {
+        primer_chat_id: {
+            "titulo": "Investigación anterior" if mensajes_previos else "Nueva investigación",
+            "mensajes": mensajes_previos,
+            "actualizado": time.time(),
+        }
+    }
+    user_data["chat_activo"] = primer_chat_id
+
+if user_data.get("chat_activo") not in user_data["chats"]:
+    user_data["chat_activo"] = next(iter(user_data["chats"]))
 # Revisar recarga de 30 minutos
 ahora = time.time()
 if user_data["reset_at"] is not None and ahora >= user_data["reset_at"]:
