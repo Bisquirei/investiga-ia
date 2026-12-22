@@ -190,7 +190,7 @@ if pregunta := st.chat_input("¿Qué quieres investigar hoy?"):
     with st.chat_message("user"):
         st.markdown(pregunta)
 
- with st.chat_message("assistant"):
+    with st.chat_message("assistant"):
         ahora = time.time()
         if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
             rest_str = formato_restante(user_data["reset_at"] - ahora)
