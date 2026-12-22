@@ -4,110 +4,119 @@ import time
 import uuid
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 
-# 1. Configuración de la página (debe ir siempre primero)
+# 1. Configuración de página
 st.set_page_config(
-    page_title="InvestigaIA · Buscador Inteligente",
+    page_title="InvestigaIA",
     page_icon="✨",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# 2. CSS personalizado para darle vida y estilo moderno tipo ChatGPT
+# 2. CSS limpio y sobrio estilo ChatGPT
 st.markdown(
     """
     <style>
-    /* Fondo y tipografía general */
     .stApp {
-        background: radial-gradient(circle at top right, #161b2e 0%, #0d101b 55%, #090b12 100%);
-        color: #e2e8f0;
+        background: #0d1017;
+        color: #e6edf3;
     }
 
-    /* Barra lateral */
     [data-testid="stSidebar"] {
-        background-color: #0b0e17;
+        background: #111622;
         border-right: 1px solid rgba(255, 255, 255, 0.08);
     }
 
-    /* Botón de Nuevo Chat destacado */
-    .new-chat-btn button {
-        background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 10px !important;
-        font-weight: 600 !important;
-        padding: 0.55rem 1rem !important;
-        box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35);
-        transition: all 0.2s ease;
-    }
-    .new-chat-btn button:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 6px 20px rgba(124, 58, 237, 0.5);
+    [data-testid="stSidebar"] .block-container {
+        padding-top: 1.2rem;
+        padding-bottom: 1.2rem;
     }
 
-    /* Botones de historial en sidebar */
-    .chat-item button {
+    .main .block-container {
+        max-width: 820px;
+        padding-top: 2rem;
+        padding-bottom: 5rem;
+    }
+
+    /* Botón principal en sidebar */
+    .new-chat button {
+        background: #1f6feb !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255, 255, 255, 0.1) !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
+    }
+    .new-chat button:hover {
+        background: #2b7cff !important;
+    }
+
+    /* Items de historial */
+    .chat-row button {
         text-align: left !important;
         justify-content: flex-start !important;
-        background-color: rgba(255, 255, 255, 0.03) !important;
-        border: 1px solid rgba(255, 255, 255, 0.06) !important;
+        background: transparent !important;
+        border: 1px solid transparent !important;
         border-radius: 8px !important;
-        color: #cbd5e1 !important;
-        font-size: 0.88rem !important;
-        padding: 0.45rem 0.75rem !important;
+        color: #c9d1d9 !important;
+        font-size: 0.87rem !important;
+        padding: 0.42rem 0.65rem !important;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .chat-item button:hover {
-        background-color: rgba(124, 58, 237, 0.15) !important;
-        border-color: rgba(124, 58, 237, 0.4) !important;
+    .chat-row button:hover {
+        background: rgba(255, 255, 255, 0.06) !important;
+    }
+    .chat-active button {
+        background: rgba(31, 111, 235, 0.18) !important;
+        border-color: rgba(88, 166, 255, 0.35) !important;
         color: #ffffff !important;
+        font-weight: 600 !important;
     }
 
-    /* Tarjeta Hero de bienvenida */
-    .hero-box {
-        background: linear-gradient(135deg, rgba(79, 70, 229, 0.14) 0%, rgba(124, 58, 237, 0.08) 100%);
-        border: 1px solid rgba(139, 92, 246, 0.25);
-        border-radius: 16px;
-        padding: 2rem;
-        text-align: center;
-        margin: 1.5rem auto 2rem auto;
-        max-width: 720px;
+    /* Encabezado limpio */
+    .app-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-bottom: 0.9rem;
+        margin-bottom: 1.4rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .hero-title {
-        font-size: 2.1rem;
-        font-weight: 800;
-        background: linear-gradient(90deg, #a5b4fc, #c084fc, #38bdf8);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        margin-bottom: 0.4rem;
+    .app-title {
+        font-size: 1.35rem;
+        font-weight: 700;
+        margin: 0;
+        color: #f0f6fc;
     }
-    .hero-sub {
-        color: #94a3b8;
-        font-size: 1rem;
-        margin-bottom: 0;
+    .app-subtitle {
+        font-size: 0.85rem;
+        color: #8b949e;
+        margin: 0.15rem 0 0 0;
     }
 
-    /* Burbujas de chat */
+    /* Mensajes */
     [data-testid="stChatMessage"] {
-        background-color: rgba(255, 255, 255, 0.03);
+        background: rgba(255, 255, 255, 0.025);
         border: 1px solid rgba(255, 255, 255, 0.06);
-        border-radius: 14px;
-        padding: 1rem 1.2rem;
-        margin-bottom: 0.8rem;
+        border-radius: 12px;
+        padding: 0.9rem 1.1rem;
+        margin-bottom: 0.7rem;
     }
 
-    /* Etiqueta de estado/cuota */
-    .quota-pill {
-        background: rgba(56, 189, 248, 0.12);
-        border: 1px solid rgba(56, 189, 248, 0.3);
-        color: #7dd3fc;
-        padding: 0.4rem 0.75rem;
+    /* Indicador compacto de cuota */
+    .quota-box {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
         border-radius: 8px;
+        padding: 0.55rem 0.75rem;
         font-size: 0.82rem;
-        text-align: center;
+        color: #c9d1d9;
+        display: flex;
+        justify-content: space-between;
         margin-top: 0.5rem;
     }
     </style>
@@ -125,10 +134,10 @@ if not TAVILY_API_KEY or not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-MAX_CONSULTAS = 5
-VENTANA_RECARGA_SEG = 30 * 60  # 30 minutos
+MAX_CONSULTAS = 10
+VENTANA_RECARGA_SEG = 30 * 60
 
-# 4. Identificador de visitante persistente en URL
+# 4. Identificador de visitante en URL
 vid = st.query_params.get("vid")
 if not vid:
     vid = uuid.uuid4().hex[:12]
@@ -163,7 +172,7 @@ if "visita_contada" not in st.session_state:
 
 user_data = store[vid]
 
-# Migración segura si ya existía una sesión vieja en caché
+# Migración segura si existe sesión previa en caché
 user_data.setdefault("visitas", 0)
 user_data.setdefault("consultas_usadas", 0)
 user_data.setdefault("reset_at", None)
@@ -182,7 +191,8 @@ if "chats" not in user_data or not isinstance(user_data["chats"], dict) or not u
 
 if user_data.get("chat_activo") not in user_data["chats"]:
     user_data["chat_activo"] = next(iter(user_data["chats"]))
-# Revisar recarga de 30 minutos
+
+# Revisar recarga de 30 min
 ahora = time.time()
 if user_data["reset_at"] is not None and ahora >= user_data["reset_at"]:
     user_data["consultas_usadas"] = 0
@@ -195,6 +205,48 @@ def formato_restante(segundos: float) -> str:
     return f"{mins:02d}:{segs:02d}"
 
 
+def render_countdown_js(reset_at: float, label: str = "Próxima recarga", height: int = 54):
+    restante = max(0, int(reset_at - time.time()))
+    html = f"""
+    <div style="
+        font-family: system-ui, -apple-system, sans-serif;
+        background: rgba(210, 153, 34, 0.14);
+        border: 1px solid rgba(210, 153, 34, 0.4);
+        color: #f2cc60;
+        padding: 8px 11px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    ">
+        <span>{label}</span>
+        <b id="cd-timer" style="font-variant-numeric: tabular-nums;">--:--</b>
+    </div>
+    <script>
+        (function() {{
+            let secs = {restante};
+            const el = document.getElementById("cd-timer");
+            function draw() {{
+                const s = Math.max(0, secs);
+                const m = String(Math.floor(s / 60)).padStart(2, "0");
+                const r = String(s % 60).padStart(2, "0");
+                el.textContent = m + ":" + r;
+                if (s <= 0) {{
+                    clearInterval(iv);
+                    el.textContent = "00:00";
+                    window.parent.location.reload();
+                }}
+                secs -= 1;
+            }}
+            draw();
+            const iv = setInterval(draw, 1000);
+        }})();
+    </script>
+    """
+    components.html(html, height=height)
+
+
 def crear_nuevo_chat():
     nuevo_id = uuid.uuid4().hex[:8]
     user_data["chats"][nuevo_id] = {
@@ -205,26 +257,15 @@ def crear_nuevo_chat():
     user_data["chat_activo"] = nuevo_id
 
 
-# Asegurar que siempre exista un chat activo válido
-if user_data["chat_activo"] not in user_data["chats"]:
-    if user_data["chats"]:
-        user_data["chat_activo"] = next(iter(user_data["chats"]))
-    else:
-        crear_nuevo_chat()
-
-# 5. Barra lateral estilo ChatGPT (Conversaciones recientes + controles)
+# 5. Barra lateral ordenada
 with st.sidebar:
-    st.markdown("### ✨ InvestigaIA")
-    st.markdown('<div class="new-chat-btn">', unsafe_allow_html=True)
-    if st.button("＋ Nueva investigación", use_container_width=True):
+    st.markdown('<div class="new-chat">', unsafe_allow_html=True)
+    if st.button("＋ Nuevo chat", use_container_width=True):
         crear_nuevo_chat()
         st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
 
-    st.markdown("---")
-    st.caption("💬 CONVERSACIONES RECIENTES")
-
-    # Ordenar chats del más reciente al más antiguo
+    st.caption("Recientes")
     chats_ordenados = sorted(
         user_data["chats"].items(),
         key=lambda item: item[1]["actualizado"],
@@ -233,17 +274,16 @@ with st.sidebar:
 
     for cid, info in chats_ordenados:
         es_actual = cid == user_data["chat_activo"]
-        icono = "🟣" if es_actual else "💬"
-        etiqueta = f"{icono} {info['titulo']}"
-        col_chat, col_del = st.columns([0.82, 0.18])
+        col_chat, col_del = st.columns([0.85, 0.15], gap="small")
         with col_chat:
-            st.markdown('<div class="chat-item">', unsafe_allow_html=True)
-            if st.button(etiqueta, key=f"sel_{cid}", use_container_width=True):
+            clase = "chat-row chat-active" if es_actual else "chat-row"
+            st.markdown(f'<div class="{clase}">', unsafe_allow_html=True)
+            if st.button(info["titulo"], key=f"sel_{cid}", use_container_width=True):
                 user_data["chat_activo"] = cid
                 st.rerun()
             st.markdown("</div>", unsafe_allow_html=True)
         with col_del:
-            if st.button("🗑️", key=f"del_{cid}", help="Borrar conversación"):
+            if st.button("×", key=f"del_{cid}", help="Eliminar chat"):
                 del user_data["chats"][cid]
                 if not user_data["chats"]:
                     crear_nuevo_chat()
@@ -251,24 +291,25 @@ with st.sidebar:
                     user_data["chat_activo"] = next(iter(user_data["chats"]))
                 st.rerun()
 
-    st.markdown("---")
+    st.divider()
     modo = st.radio(
-        "🎛️ Modo de análisis",
+        "Modo",
         ["Resumen rápido", "Investigación profunda", "Comparador"],
     )
 
     restantes = max(0, MAX_CONSULTAS - user_data["consultas_usadas"])
     st.markdown(
-        f'<div class="quota-pill">⚡ Consultas disponibles: <b>{restantes}/{MAX_CONSULTAS}</b> · Visitas: <b>{user_data["visitas"]}</b></div>',
+        f'<div class="quota-box"><span>Consultas</span><b>{restantes}/{MAX_CONSULTAS}</b></div>',
         unsafe_allow_html=True,
     )
+    st.caption(f"Visitas: {user_data['visitas']} · ID: {vid}")
 
     if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
-        rest_str = formato_restante(user_data["reset_at"] - ahora)
-        st.warning(f"⏳ Próxima recarga en 30 min (**{rest_str}**)")
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        render_countdown_js(user_data["reset_at"])
 
 
-# Funciones auxiliares de IA y búsqueda
+# 6. Funciones auxiliares
 def es_saludo(texto: str) -> bool:
     limpio = re.sub(r"[¡!¿?.,;:]", "", texto.lower()).strip()
     saludos = {
@@ -292,9 +333,7 @@ def construir_query_con_contexto(pregunta: str, historial: list[dict]) -> str:
     if not ultimos:
         return pregunta
 
-    resumen_previo = "\n".join(
-        f"{m['role']}: {m['content'][:280]}" for m in ultimos
-    )
+    resumen_previo = "\n".join(f"{m['role']}: {m['content'][:280]}" for m in ultimos)
     prompt = f"""Reescribe la última pregunta del usuario para que sea una consulta de búsqueda web autocontenida,
 manteniendo ESTRICTAMENTE el mismo tema y entidad de la conversación anterior. No cambies de tema.
 Devuelve SOLO la consulta final (máximo 15 palabras).
@@ -365,90 +404,106 @@ Fuentes:
         return f"Hubo un problema al generar la respuesta con Gemini: `{e}`"
 
 
-# 6. Área principal del chat activo
+# 7. Área principal
 chat_actual = user_data["chats"][user_data["chat_activo"]]
 mensajes_actuales = chat_actual["mensajes"]
 
-# Pantalla de bienvenida cuando el chat está vacío
+st.markdown(
+    f"""
+    <div class="app-header">
+        <div>
+            <h1 class="app-title">InvestigaIA</h1>
+            <p class="app-subtitle">Búsqueda web con fuentes y memoria de conversación</p>
+        </div>
+        <span style="font-size:0.82rem;color:#8b949e;">{modo}</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 sugerencia_elegida = None
 if not mensajes_actuales:
-    st.markdown(
-        """
-        <div class="hero-box">
-            <div class="hero-title">✨ InvestigaIA</div>
-            <p class="hero-sub">Explora cualquier tema con búsqueda web en tiempo real, fuentes verificadas y memoria de conversación.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.caption("💡 Prueba alguna de estas ideas para empezar:")
+    st.caption("Sugerencias para empezar")
     c1, c2, c3 = st.columns(3)
     with c1:
-        if st.button("🧠 ¿Qué es el amor y cómo funciona en el cerebro?", use_container_width=True):
+        if st.button("¿Qué es el amor y cómo funciona?", use_container_width=True):
             sugerencia_elegida = "¿Qué es el amor y cómo funciona en el cerebro?"
     with c2:
-        if st.button("⚡ Compara Python vs JavaScript en 2026", use_container_width=True):
+        if st.button("Python vs JavaScript en 2026", use_container_width=True):
             sugerencia_elegida = "Compara Python vs JavaScript en 2026"
     with c3:
-        if st.button("🌌 Últimos descubrimientos del telescopio James Webb", use_container_width=True):
+        if st.button("Novedades del James Webb", use_container_width=True):
             sugerencia_elegida = "Últimos descubrimientos del telescopio James Webb"
 
-# Mostrar historial del chat activo
 for msg in mensajes_actuales:
     avatar = "🧑" if msg["role"] == "user" else "✨"
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-# Entrada del usuario (por teclado o por botón de sugerencia)
-prompt_usuario = st.chat_input("Escribe tu pregunta o sigue el tema actual...")
+prompt_usuario = st.chat_input("Escribe tu pregunta o continúa el tema...")
 pregunta = sugerencia_elegida or prompt_usuario
 
 if pregunta:
-    # Asignar título automático al chat con la primera pregunta real
+    ahora = time.time()
+
+    if user_data["reset_at"] is not None and ahora >= user_data["reset_at"]:
+        user_data["consultas_usadas"] = 0
+        user_data["reset_at"] = None
+
+    if user_data["consultas_usadas"] >= MAX_CONSULTAS:
+        if user_data["reset_at"] is None:
+            user_data["reset_at"] = ahora + VENTANA_RECARGA_SEG
+        rest_str = formato_restante(user_data["reset_at"] - ahora)
+        msg_limite = f"Límite alcanzado (10/10). Próxima recarga en 30 minutos (faltan **{rest_str}**)."
+        mensajes_actuales.append({"role": "user", "content": pregunta})
+        mensajes_actuales.append({"role": "assistant", "content": msg_limite})
+        with st.chat_message("user", avatar="🧑"):
+            st.markdown(pregunta)
+        with st.chat_message("assistant", avatar="✨"):
+            st.warning(msg_limite)
+        if sugerencia_elegida:
+            st.rerun()
+        st.stop()
+
+    # Cada mensaje enviado cuenta como 1 consulta sin importar el chat
+    user_data["consultas_usadas"] += 1
+    if user_data["consultas_usadas"] >= MAX_CONSULTAS and user_data["reset_at"] is None:
+        user_data["reset_at"] = ahora + VENTANA_RECARGA_SEG
+
     if chat_actual["titulo"] == "Nueva investigación" and not es_saludo(pregunta):
         titulo_limpio = pregunta.strip()
-        chat_actual["titulo"] = (titulo_limpio[:28] + "...") if len(titulo_limpio) > 28 else titulo_limpio
+        chat_actual["titulo"] = (titulo_limpio[:30] + "...") if len(titulo_limpio) > 30 else titulo_limpio
 
-    chat_actual["actualizado"] = time.time()
+    chat_actual["actualizado"] = ahora
     mensajes_actuales.append({"role": "user", "content": pregunta})
 
     with st.chat_message("user", avatar="🧑"):
         st.markdown(pregunta)
 
     with st.chat_message("assistant", avatar="✨"):
-        ahora = time.time()
-        if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
-            rest_str = formato_restante(user_data["reset_at"] - ahora)
-            respuesta = f"⏳ Has alcanzado el límite de consultas. Próxima recarga en 30 minutos (faltan **{rest_str}**)."
-            st.warning(respuesta)
-        elif es_saludo(pregunta):
+        if es_saludo(pregunta):
             respuesta = (
-                "¡Hola! 👋 Soy **InvestigaIA**. Pregúntame lo que quieras investigar "
-                "y seguiré el hilo de nuestra charla sin cambiar de tema."
+                "¡Hola! Escribe lo que quieras investigar y mantendré el hilo de la conversación."
             )
             st.markdown(respuesta)
         else:
-            with st.status("🔎 Investigando en la web...", expanded=True) as status:
-                st.write("🧠 Analizando contexto de la conversación...")
+            with st.status("Investigando...", expanded=False) as status:
                 query_efectiva = construir_query_con_contexto(pregunta, mensajes_actuales[:-1])
-                st.write(f"🌐 Buscando fuentes: `{query_efectiva}`")
                 fuentes = buscar_tavily(query_efectiva, profundo=(modo == "Investigación profunda"))
-                st.write(f"✍️ Redactando respuesta con {len(fuentes)} fuentes...")
                 respuesta = sintetizar_con_gemini(
                     pregunta, query_efectiva, modo, fuentes, mensajes_actuales[:-1]
                 )
-                status.update(label="✅ Investigación lista", state="complete", expanded=False)
+                status.update(label="Listo", state="complete", expanded=False)
 
             st.markdown(respuesta)
             if fuentes:
-                with st.expander("📚 Ver fuentes consultadas"):
+                with st.expander(f"Fuentes ({len(fuentes)})"):
                     for i, f in enumerate(fuentes, 1):
-                        st.markdown(f"**[{i}] [{f.get('title', 'Fuente')}]({f.get('url', '')})**")
+                        st.markdown(f"[{i}] [{f.get('title', 'Fuente')}]({f.get('url', '')})")
 
-            user_data["consultas_usadas"] += 1
-            if user_data["consultas_usadas"] >= MAX_CONSULTAS:
-                user_data["reset_at"] = time.time() + VENTANA_RECARGA_SEG
-                st.info("⏳ Has agotado tus consultas. Próxima recarga en 30 minutos.")
+        if user_data["consultas_usadas"] >= MAX_CONSULTAS:
+            rest_str = formato_restante(user_data["reset_at"] - time.time())
+            st.info(f"Has usado tus 10 consultas. Próxima recarga en 30 minutos (**{rest_str}**).")
 
     mensajes_actuales.append({"role": "assistant", "content": respuesta})
     if sugerencia_elegida:
