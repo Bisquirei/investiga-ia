@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -15,7 +16,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# 2. CSS estilo sidebar limpia (inspirada en Gemini)
+# 2. CSS con acomodo limpio estilo Gemini
 st.markdown(
     """
     <style>
@@ -25,15 +26,25 @@ st.markdown(
     }
 
     [data-testid="stSidebar"] {
-        background: #13161d;
+        background: #131314;
         border-right: 1px solid rgba(255, 255, 255, 0.08);
     }
 
+    [data-testid="stSidebar"] > div:first-child {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+    }
+
     [data-testid="stSidebar"] .block-container {
-        padding-top: 1rem;
-        padding-bottom: 1rem;
-        padding-left: 0.75rem;
-        padding-right: 0.75rem;
+        padding-top: 0.9rem;
+        padding-bottom: 0.7rem;
+        padding-left: 0.7rem;
+        padding-right: 0.7rem;
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
     }
 
     .main .block-container {
@@ -42,22 +53,18 @@ st.markdown(
         padding-bottom: 5rem;
     }
 
-    /* Botón Nuevo chat limpio */
-    .new-chat-wrap button {
-        background: transparent !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        color: #e6edf3 !important;
-        border-radius: 999px !important;
-        font-weight: 500 !important;
-        text-align: left !important;
-        justify-content: flex-start !important;
-        padding: 0.45rem 0.9rem !important;
-    }
-    .new-chat-wrap button:hover {
-        background: rgba(255, 255, 255, 0.07) !important;
+    /* Fila superior "Todo" + filtro */
+    .todo-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: #c4c7c5;
+        font-size: 0.85rem;
+        padding: 0.25rem 0.45rem 0.55rem 0.45rem;
+        margin-bottom: 0.25rem;
     }
 
-    /* Lista vertical de conversaciones (sin columnas rotas) */
+    /* Lista vertical de conversaciones */
     .conv-item button {
         width: 100% !important;
         text-align: left !important;
@@ -65,23 +72,59 @@ st.markdown(
         background: transparent !important;
         border: none !important;
         border-radius: 999px !important;
-        color: #c9d1d9 !important;
+        color: #e3e3e3 !important;
         font-size: 0.86rem !important;
         font-weight: 400 !important;
-        padding: 0.42rem 0.85rem !important;
-        margin-bottom: 0.12rem !important;
+        padding: 0.52rem 0.85rem !important;
+        margin-bottom: 0.14rem !important;
         white-space: nowrap !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
     }
     .conv-item button:hover {
         background: rgba(255, 255, 255, 0.06) !important;
-        color: #ffffff !important;
     }
     .conv-active button {
-        background: rgba(138, 180, 248, 0.16) !important;
-        color: #d2e3fc !important;
-        font-weight: 600 !important;
+        background: #232426 !important;
+        color: #ffffff !important;
+        font-weight: 500 !important;
+    }
+
+    /* Pie inferior estilo avatar + engrane */
+    .footer-bar {
+        margin-top: auto;
+        padding-top: 0.65rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+    .avatar-pill {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        min-width: 0;
+    }
+    .avatar-circle {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        background: #5b21b6;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 0.85rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .avatar-name {
+        color: #e3e3e3;
+        font-size: 0.86rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     /* Encabezado principal */
@@ -112,17 +155,6 @@ st.markdown(
         border-radius: 12px;
         padding: 0.9rem 1.1rem;
         margin-bottom: 0.7rem;
-    }
-
-    .quota-box {
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 10px;
-        padding: 0.55rem 0.75rem;
-        font-size: 0.82rem;
-        color: #c9d1d9;
-        display: flex;
-        justify-content: space-between;
     }
     </style>
     """,
@@ -164,7 +196,7 @@ if vid not in store:
         "chat_activo": primer_chat_id,
         "chats": {
             primer_chat_id: {
-                "titulo": "Nueva investigación",
+                "titulo": "Nueva conversación",
                 "mensajes": [],
                 "actualizado": time.time(),
             }
@@ -187,7 +219,7 @@ if "chats" not in user_data or not isinstance(user_data["chats"], dict) or not u
     mensajes_previos = user_data.pop("mensajes", [])
     user_data["chats"] = {
         primer_chat_id: {
-            "titulo": "Investigación anterior" if mensajes_previos else "Nueva investigación",
+            "titulo": "Conversación anterior" if mensajes_previos else "Nueva conversación",
             "mensajes": mensajes_previos,
             "actualizado": time.time(),
         }
@@ -210,7 +242,7 @@ def formato_restante(segundos: float) -> str:
     return f"{mins:02d}:{segs:02d}"
 
 
-def render_countdown_js(reset_at: float, label: str = "Recarga", height: int = 46):
+def render_countdown_js(reset_at: float, label: str = "Recarga", height: int = 44):
     restante = max(0, int(reset_at - time.time()))
     html = f"""
     <div style="
@@ -218,9 +250,9 @@ def render_countdown_js(reset_at: float, label: str = "Recarga", height: int = 4
         background: rgba(210, 153, 34, 0.14);
         border: 1px solid rgba(210, 153, 34, 0.38);
         color: #f2cc60;
-        padding: 8px 11px;
+        padding: 7px 10px;
         border-radius: 10px;
-        font-size: 12.5px;
+        font-size: 12px;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -255,37 +287,24 @@ def render_countdown_js(reset_at: float, label: str = "Recarga", height: int = 4
 def crear_nuevo_chat():
     nuevo_id = uuid.uuid4().hex[:8]
     user_data["chats"][nuevo_id] = {
-        "titulo": "Nueva investigación",
+        "titulo": "Nueva conversación",
         "mensajes": [],
         "actualizado": time.time(),
     }
     user_data["chat_activo"] = nuevo_id
 
 
-# 5. Barra lateral ordenada estilo Gemini
+# 5. Barra lateral exactamente como la captura
 with st.sidebar:
-    st.markdown("#### ✨ InvestigaIA")
-
-    st.markdown('<div class="new-chat-wrap">', unsafe_allow_html=True)
-    if st.button("✎  Nuevo chat", use_container_width=True):
-        crear_nuevo_chat()
-        st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    with st.popover("⚙  Modo de análisis", use_container_width=True):
-        modo = st.radio(
-            "Selecciona el estilo",
-            ["Resumen rápido", "Investigación profunda", "Comparador"],
-            index=["Resumen rápido", "Investigación profunda", "Comparador"].index(
-                st.session_state.get("modo_guardado", "Resumen rápido")
-            ),
-        )
-        st.session_state["modo_guardado"] = modo
-
-    modo = st.session_state.get("modo_guardado", "Resumen rápido")
-
-    st.markdown("---")
-    st.caption("Todo")
+    st.markdown(
+        """
+        <div class="todo-header">
+            <span>Todo</span>
+            <span title="Conversaciones">⧖</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     chats_ordenados = sorted(
         user_data["chats"].items(),
@@ -302,31 +321,56 @@ with st.sidebar:
             st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    with st.popover("⋮  Gestionar chat activo", use_container_width=True):
-        chat_activo_info = user_data["chats"][user_data["chat_activo"]]
-        st.caption(f"Actual: {chat_activo_info['titulo']}")
-        if st.button("Eliminar este chat", use_container_width=True):
-            del user_data["chats"][user_data["chat_activo"]]
-            if not user_data["chats"]:
-                crear_nuevo_chat()
-            else:
-                user_data["chat_activo"] = next(iter(user_data["chats"]))
-            st.rerun()
-
-    st.markdown("---")
     restantes = max(0, MAX_CONSULTAS - user_data["consultas_usadas"])
-    st.markdown(
-        f'<div class="quota-box"><span>Consultas</span><b>{restantes}/{MAX_CONSULTAS}</b></div>',
-        unsafe_allow_html=True,
-    )
-    st.caption(f"Visitas: {user_data['visitas']} · ID: {vid}")
-
     if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
         st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
         render_countdown_js(user_data["reset_at"])
 
+    # Pie inferior: Avatar + nombre y engrane de ajustes/acciones
+    col_perfil, col_gear = st.columns([0.82, 0.18], gap="small")
+    with col_perfil:
+        st.markdown(
+            f"""
+            <div class="footer-bar" style="border-top:none;padding-top:0.35rem;margin-top:0.4rem;">
+                <div class="avatar-pill">
+                    <div class="avatar-circle">I</div>
+                    <div class="avatar-name">InvestigaIA · {restantes}/{MAX_CONSULTAS}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_gear:
+        st.markdown("<div style='height:0.45rem'></div>", unsafe_allow_html=True)
+        with st.popover("⚙", help="Opciones"):
+            if st.button("Nuevo chat", use_container_width=True):
+                crear_nuevo_chat()
+                st.rerun()
 
-# 6. Funciones auxiliares
+            modo_actual = st.session_state.get("modo_guardado", "Automático")
+            opciones_modo = ["Automático", "Resumen rápido", "Investigación profunda", "Comparador"]
+            if modo_actual not in opciones_modo:
+                modo_actual = "Automático"
+            modo_elegido = st.radio(
+                "Estilo de respuesta",
+                opciones_modo,
+                index=opciones_modo.index(modo_actual),
+            )
+            st.session_state["modo_guardado"] = modo_elegido
+
+            st.caption(f"Visitas: {user_data['visitas']} · ID: {vid}")
+            if st.button("Eliminar chat activo", use_container_width=True):
+                del user_data["chats"][user_data["chat_activo"]]
+                if not user_data["chats"]:
+                    crear_nuevo_chat()
+                else:
+                    user_data["chat_activo"] = next(iter(user_data["chats"]))
+                st.rerun()
+
+modo = st.session_state.get("modo_guardado", "Automático")
+
+
+# 6. Funciones auxiliares inteligentes (investigación + charla diaria)
 def es_saludo(texto: str) -> bool:
     limpio = re.sub(r"[¡!¿?.,;:]", "", texto.lower()).strip()
     saludos = {
@@ -345,30 +389,45 @@ def es_saludo(texto: str) -> bool:
     return False
 
 
-def construir_query_con_contexto(pregunta: str, historial: list[dict]) -> str:
+def planificar_respuesta(pregunta: str, historial: list[dict], modo: str) -> dict:
+    """Decide si conviene buscar en internet o responder directo, respetando cambios de tema."""
     ultimos = historial[-6:]
-    if not ultimos:
-        return pregunta
+    resumen_previo = "\n".join(
+        f"{'Usuario' if m['role'] == 'user' else 'IA'}: {m['content'][:260]}" for m in ultimos
+    ) or "(Sin historial previo)"
 
-    resumen_previo = "\n".join(f"{m['role']}: {m['content'][:280]}" for m in ultimos)
-    prompt = f"""Reescribe la última pregunta del usuario para que sea una consulta de búsqueda web autocontenida,
-manteniendo ESTRICTAMENTE el mismo tema y entidad de la conversación anterior. No cambies de tema.
-Devuelve SOLO la consulta final (máximo 15 palabras).
+    prompt = f"""Analiza la nueva pregunta del usuario considerando el historial reciente.
+1. Si el usuario hace una pregunta de seguimiento (ej. "¿y cómo funciona?", "¿por qué?", "dame ejemplos"), mantén el tema anterior.
+2. Si el usuario cambia de tema por completo (ej. antes hablaba del amor y ahora pregunta de cocina, código, películas o datos curiosos), cambia al nuevo tema sin forzar el anterior.
+3. Decide si requiere búsqueda web actualizada en Tavily (`necesita_busqueda`: true) o si es una duda general, cotidiana, de lógica, redacción, programación, consejos o explicación conceptual que puedes responder directamente (`necesita_busqueda`: false).
+   - Nota: Si el modo elegido es "Investigación profunda" o "Comparador", prefiere `necesita_busqueda`: true salvo que sea algo puramente personal o creativo.
 
-Conversación reciente:
+Responde ÚNICAMENTE con un JSON válido con este formato exacto:
+{{"necesita_busqueda": true, "query": "consulta corta para buscador web"}}
+
+Historial reciente:
 {resumen_previo}
 
-Nueva pregunta: {pregunta}
-Consulta de búsqueda:"""
+Modo actual: {modo}
+Nueva pregunta: {pregunta}"""
+
     try:
         resp = client.models.generate_content(
             model="gemini-3.5-flash-lite",
             contents=prompt,
         )
-        query = (resp.text or "").strip().strip('"')
-        return query if query else pregunta
+        raw = (resp.text or "").strip()
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if match:
+            data = json.loads(match.group(0))
+            return {
+                "necesita_busqueda": bool(data.get("necesita_busqueda", True)),
+                "query": str(data.get("query") or pregunta).strip(),
+            }
     except Exception:
-        return pregunta
+        pass
+
+    return {"necesita_busqueda": True, "query": pregunta}
 
 
 def buscar_tavily(query: str, profundo: bool = False) -> list[dict]:
@@ -384,33 +443,56 @@ def buscar_tavily(query: str, profundo: bool = False) -> list[dict]:
     return resp.json().get("results", [])
 
 
-def sintetizar_con_gemini(pregunta: str, query_usada: str, modo: str, fuentes: list[dict], historial: list[dict]) -> str:
-    contexto = "\n\n".join(
-        f"[{i+1}] {f.get('title', 'Sin título')} ({f.get('url', '')})\n{f.get('content', '')}"
-        for i, f in enumerate(fuentes)
-    )
+def generar_respuesta_gemini(
+    pregunta: str,
+    modo: str,
+    historial: list[dict],
+    fuentes: list[dict] | None = None,
+    query_usada: str = "",
+) -> str:
     memoria = "\n".join(
-        f"{'Usuario' if m['role'] == 'user' else 'Asistente'}: {m['content'][:400]}"
-        for m in historial[-6:]
+        f"{'Usuario' if m['role'] == 'user' else 'Asistente'}: {m['content'][:450]}"
+        for m in historial[-8:]
     )
-    instrucciones = {
-        "Resumen rápido": "Responde en español de forma clara, directa y breve usando viñetas. Cita las fuentes con [1], [2], etc.",
-        "Investigación profunda": "Redacta un análisis detallado y bien estructurado en español con subtítulos. Cita las fuentes con [1], [2], etc.",
-        "Comparador": "Compara las opciones o posturas encontradas en una tabla Markdown y concluye con puntos clave. Cita las fuentes con [1], [2], etc.",
-    }
-    prompt = f"""Eres un asistente de investigación. Continúa el hilo exacto de la conversación sin desviarte a otros temas.
-Usa las fuentes proporcionadas para respaldar los hechos y cita con [1], [2], etc.
-Instrucción de formato: {instrucciones[modo]}
+
+    guia_modo = {
+        "Automático": "Responde en español de forma natural, clara, útil y directa, adaptando el formato (párrafos cortos, listas o pasos) a lo que pide el usuario.",
+        "Resumen rápido": "Responde en español de forma clara, directa y breve usando viñetas.",
+        "Investigación profunda": "Redacta un análisis completo y bien estructurado en español con subtítulos y detalles clave.",
+        "Comparador": "Compara opciones, pros/contras o posturas usando una tabla Markdown y una conclusión clara.",
+    }[modo]
+
+    if fuentes:
+        contexto_web = "\n\n".join(
+            f"[{i+1}] {f.get('title', 'Sin título')} ({f.get('url', '')})\n{f.get('content', '')}"
+            for i, f in enumerate(fuentes)
+        )
+        prompt = f"""Eres InvestigaIA, un asistente versátil como ChatGPT y Gemini: sirves tanto para investigar temas a fondo como para resolver cualquier duda cotidiana, curiosidades, consejos o explicaciones.
+- Mantén el hilo de la conversación si la pregunta continúa lo anterior, pero permite cambiar de tema libremente si el usuario pregunta otra cosa.
+- Apóyate en las fuentes web proporcionadas para datos actuales o verificables y cítalas con [1], [2], etc. También puedes complementar con conocimiento general útil.
+- Estilo: {guia_modo}
 
 Historial reciente:
 {memoria}
 
-Pregunta actual: {pregunta}
-Consulta de búsqueda aplicada: {query_usada}
+Pregunta del usuario: {pregunta}
+Búsqueda realizada: {query_usada}
 
-Fuentes:
-{contexto}
+Fuentes web:
+{contexto_web}
 """
+    else:
+        prompt = f"""Eres InvestigaIA, un asistente versátil como ChatGPT y Gemini: ayudas con dudas diarias, explicaciones sencillas, ideas, consejos, programación, estudios o cualquier tema que pregunte el usuario.
+- Mantén el hilo de la conversación si la pregunta continúa lo anterior, pero permite cambiar de tema libremente si el usuario pregunta otra cosa.
+- No inventes citas ni enlaces.
+- Estilo: {guia_modo}
+
+Historial reciente:
+{memoria}
+
+Pregunta del usuario: {pregunta}
+"""
+
     try:
         resp = client.models.generate_content(
             model="gemini-3.5-flash-lite",
@@ -430,7 +512,7 @@ st.markdown(
     <div class="app-header">
         <div>
             <h1 class="app-title">InvestigaIA</h1>
-            <p class="app-subtitle">Búsqueda web con fuentes y memoria de conversación</p>
+            <p class="app-subtitle">Asistente para investigar en la web y resolver cualquier duda diaria</p>
         </div>
         <span style="font-size:0.82rem;color:#8b949e;">{modo}</span>
     </div>
@@ -446,8 +528,8 @@ if not mensajes_actuales:
         if st.button("¿Qué es el amor y cómo funciona?", use_container_width=True):
             sugerencia_elegida = "¿Qué es el amor y cómo funciona en el cerebro?"
     with c2:
-        if st.button("Python vs JavaScript en 2026", use_container_width=True):
-            sugerencia_elegida = "Compara Python vs JavaScript en 2026"
+        if st.button("¿Por qué bostezamos?", use_container_width=True):
+            sugerencia_elegida = "¿Por qué bostezamos y por qué se contagia?"
     with c3:
         if st.button("Novedades del James Webb", use_container_width=True):
             sugerencia_elegida = "Últimos descubrimientos del telescopio James Webb"
@@ -457,7 +539,7 @@ for msg in mensajes_actuales:
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-prompt_usuario = st.chat_input("Escribe tu pregunta o continúa el tema...")
+prompt_usuario = st.chat_input("Pregunta lo que sea o investiga un tema...")
 pregunta = sugerencia_elegida or prompt_usuario
 
 if pregunta:
@@ -487,7 +569,7 @@ if pregunta:
     if user_data["consultas_usadas"] >= MAX_CONSULTAS and user_data["reset_at"] is None:
         user_data["reset_at"] = ahora + VENTANA_RECARGA_SEG
 
-    if chat_actual["titulo"] == "Nueva investigación" and not es_saludo(pregunta):
+    if chat_actual["titulo"] == "Nueva conversación" and not es_saludo(pregunta):
         titulo_limpio = pregunta.strip()
         chat_actual["titulo"] = (titulo_limpio[:34] + "...") if len(titulo_limpio) > 34 else titulo_limpio
 
@@ -500,17 +582,28 @@ if pregunta:
     with st.chat_message("assistant", avatar="✨"):
         if es_saludo(pregunta):
             respuesta = (
-                "¡Hola! Escribe lo que quieras investigar y mantendré el hilo de la conversación."
+                "¡Hola! 👋 ¿Qué quieres investigar o qué duda tienes hoy?"
             )
             st.markdown(respuesta)
         else:
-            with st.status("Investigando...", expanded=False) as status:
-                query_efectiva = construir_query_con_contexto(pregunta, mensajes_actuales[:-1])
-                fuentes = buscar_tavily(query_efectiva, profundo=(modo == "Investigación profunda"))
-                respuesta = sintetizar_con_gemini(
-                    pregunta, query_efectiva, modo, fuentes, mensajes_actuales[:-1]
-                )
-                status.update(label="Listo", state="complete", expanded=False)
+            plan = planificar_respuesta(pregunta, mensajes_actuales[:-1], modo)
+            fuentes = []
+
+            if plan["necesita_busqueda"]:
+                with st.status("Investigando en la web...", expanded=False) as status:
+                    fuentes = buscar_tavily(
+                        plan["query"],
+                        profundo=(modo == "Investigación profunda"),
+                    )
+                    respuesta = generar_respuesta_gemini(
+                        pregunta, modo, mensajes_actuales[:-1], fuentes=fuentes, query_usada=plan["query"]
+                    )
+                    status.update(label="Listo", state="complete", expanded=False)
+            else:
+                with st.spinner("Pensando..."):
+                    respuesta = generar_respuesta_gemini(
+                        pregunta, modo, mensajes_actuales[:-1], fuentes=None
+                    )
 
             st.markdown(respuesta)
             if fuentes:
