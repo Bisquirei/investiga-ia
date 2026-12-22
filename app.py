@@ -190,6 +190,39 @@ if pregunta := st.chat_input("¿Qué quieres investigar hoy?"):
     with st.chat_message("user"):
         st.markdown(pregunta)
 
-    with st.chat_message("assistant"):
+ with st.chat_message("assistant"):
         ahora = time.time()
         if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
+            rest_str = formato_restante(user_data["reset_at"] - ahora)
+            respuesta = f"Próxima recarga en 30 minutos (faltan **{rest_str}**)."
+            st.warning(respuesta)
+        elif es_saludo(pregunta):
+            respuesta = (
+                "¡Hola! 👋 Soy **InvestigaIA**. Escribe cualquier tema, duda o comparación "
+                "que quieras investigar y mantendré el hilo de lo que hablemos."
+            )
+            st.markdown(respuesta)
+        else:
+            with st.status("Investigando...", expanded=True) as status:
+                st.write("Manteniendo contexto del hilo...")
+                query_efectiva = construir_query_con_contexto(pregunta, user_data["mensajes"][:-1])
+                st.write(f"Consultando Tavily: `{query_efectiva}`")
+                fuentes = buscar_tavily(query_efectiva, profundo=(modo == "Investigación profunda"))
+                st.write(f"Sintetizando {len(fuentes)} fuentes con Gemini...")
+                respuesta = sintetizar_con_gemini(
+                    pregunta, query_efectiva, modo, fuentes, user_data["mensajes"][:-1]
+                )
+                status.update(label="Investigación completada", state="complete", expanded=False)
+
+            st.markdown(respuesta)
+            if fuentes:
+                with st.expander("Ver fuentes consultadas"):
+                    for i, f in enumerate(fuentes, 1):
+                        st.markdown(f"**[{i}] [{f.get('title', 'Fuente')}]({f.get('url', '')})**")
+
+            user_data["consultas_usadas"] += 1
+            if user_data["consultas_usadas"] >= MAX_CONSULTAS:
+                user_data["reset_at"] = time.time() + VENTANA_RECARGA_SEG
+                st.info("Has agotado tus consultas. Próxima recarga en 30 minutos.")
+
+    user_data["mensajes"].append({"role": "assistant", "content": respuesta})
