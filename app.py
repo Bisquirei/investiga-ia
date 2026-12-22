@@ -1,99 +1,139 @@
 import os
+import re
 import requests
 import streamlit as st
 from google import genai
 
+# Configuración de la página
 st.set_page_config(page_title="InvestigaIA", page_icon="🔎", layout="centered")
 st.title("🔎 InvestigaIA")
-st.caption("Busca en la web con Tavily y redacta fuentes con Gemini.")
+st.caption("Asistente de investigación con búsqueda web en tiempo real")
 
-if "consultas" not in st.session_state:
-    st.session_state.consultas = 0
+# Clientes y claves
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+if not TAVILY_API_KEY or not GEMINI_API_KEY:
+    st.error("Faltan las variables de entorno TAVILY_API_KEY o GEMINI_API_KEY.")
+    st.stop()
+
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+# Estado de sesión
+MAX_CONSULTAS = 5
 if "mensajes" not in st.session_state:
     st.session_state.mensajes = []
+if "consultas_usadas" not in st.session_state:
+    st.session_state.consultas_usadas = 0
 
-MAX_CONSULTAS = 5
-restantes = MAX_CONSULTAS - st.session_state.consultas
-
+# Barra lateral
 with st.sidebar:
     modo = st.radio(
         "Modo de respuesta",
         ["Resumen rápido", "Investigación profunda", "Comparador"],
     )
+    restantes = max(0, MAX_CONSULTAS - st.session_state.consultas_usadas)
     st.metric("Consultas restantes", restantes)
     if st.button("Limpiar historial"):
         st.session_state.mensajes = []
         st.rerun()
 
-def buscar_web(query: str, max_results: int = 4) -> list[dict]:
-    api_key = os.getenv("TAVILY_API_KEY", "").strip()
-    if not api_key:
-        return []
-    r = requests.post(
-        "https://api.tavily.com/search",
-        json={"api_key": api_key, "query": query, "max_results": max_results},
-        timeout=20,
-    )
-    r.raise_for_status()
-    return r.json().get("results", [])
+
+def es_saludo(texto: str) -> bool:
+    """Detecta si el mensaje es solo un saludo corto sin una pregunta de investigación."""
+    limpio = re.sub(r"[¡!¿?.,;:]", "", texto.lower()).strip()
+    saludos = {
+        "hola", "holi", "holaa", "holaaa", "hey", "ey", "hello", "hi",
+        "buenas", "buenos dias", "buenos días", "buenas tardes", "buenas noches",
+        "que onda", "qué onda", "que tal", "qué tal", "que pasa", "qué pasa",
+        "saludos", "wena", "buen dia", "buen día", "alo", "aló", "ola",
+    }
+    if limpio in saludos:
+        return True
+    palabras = limpio.split()
+    if len(palabras) <= 4 and any(
+        limpio.startswith(s + " ") for s in ("hola", "hey", "buenas", "que onda", "qué onda", "que tal", "qué tal")
+    ):
+        return True
+    return False
+
+
+def buscar_tavily(query: str, profundo: bool = False) -> list[dict]:
+    url = "https://api.tavily.com/search"
+    payload = {
+        "api_key": TAVILY_API_KEY,
+        "query": query,
+        "search_depth": "advanced" if profundo else "basic",
+        "max_results": 6 if profundo else 4,
+    }
+    resp = requests.post(url, json=payload, timeout=20)
+    resp.raise_for_status()
+    return resp.json().get("results", [])
+
 
 def sintetizar_con_gemini(pregunta: str, modo: str, fuentes: list[dict]) -> str:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return "Falta `GEMINI_API_KEY` en tus variables de entorno."
-    if not fuentes:
-        return "No encontré fuentes en Tavily (revisa `TAVILY_API_KEY` o intenta otra consulta)."
-
     contexto = "\n\n".join(
-        f"[{i+1}] {f.get('title', 'Sin título')} | {f.get('url', '')}\n{f.get('content', '')[:1200]}"
+        f"[{i+1}] {f.get('title', 'Sin título')} ({f.get('url', '')})\n{f.get('content', '')}"
         for i, f in enumerate(fuentes)
     )
+    instrucciones = {
+        "Resumen rápido": "Responde en español de forma clara, directa y breve usando viñetas. Cita las fuentes con [1], [2], etc.",
+        "Investigación profunda": "Redacta un análisis detallado y bien estructurado en español con subtítulos. Cita las fuentes con [1], [2], etc.",
+        "Comparador": "Compara las opciones o posturas encontradas en una tabla Markdown y concluye con puntos clave. Cita las fuentes con [1], [2], etc.",
+    }
+    prompt = f"""Eres un asistente de investigación. Usa únicamente la información de las fuentes proporcionadas.
+Instrucción de formato: {instrucciones[modo]}
 
-    instruccion_modo = {
-        "Resumen rápido": "Responde en máximo 5 viñetas cortas y directas.",
-        "Investigación profunda": "Entrega un reporte por secciones claras con pros, contras y matices.",
-        "Comparador": "Compara los puntos clave en una tabla Markdown si aplica.",
-    }[modo]
+Pregunta del usuario: {pregunta}
 
-    prompt = (
-        f"Eres un asistente de investigación. {instruccion_modo}\n"
-        "Usa SOLO la información de las fuentes proporcionadas; si algo no está ahí, dilo.\n"
-        "Cita cada afirmación con enlaces Markdown [Título](URL).\n\n"
-        f"Pregunta: {pregunta}\n\n"
-        f"Fuentes:\n{contexto}"
-    )
+Fuentes:
+{contexto}
+"""
+    try:
+        resp = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+        )
+        return resp.text
+    except Exception as e:
+        return f"Hubo un problema al generar la respuesta con Gemini: `{e}`"
 
-    client = genai.Client(api_key=api_key)
-    resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
-    return resp.text or "No se generó respuesta."
 
+# Mostrar historial
 for msg in st.session_state.mensajes:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-pregunta = st.chat_input("¿Qué quieres investigar hoy?")
-if pregunta:
-    if restantes <= 0:
-        st.warning("Alcanzaste el límite de consultas de esta sesión.")
-        st.stop()
-
+# Entrada del usuario
+if pregunta := st.chat_input("¿Qué quieres investigar hoy?"):
     st.session_state.mensajes.append({"role": "user", "content": pregunta})
     with st.chat_message("user"):
         st.markdown(pregunta)
 
     with st.chat_message("assistant"):
-        max_res = 6 if modo == "Investigación profunda" else 4
-        with st.status("Investigando...", expanded=True) as status:
-            st.write("Consultando Tavily...")
-            fuentes = buscar_web(pregunta, max_results=max_res)
-            st.write(f"Sintetizando {len(fuentes)} fuentes con Gemini...")
-            respuesta = sintetizar_con_gemini(pregunta, modo, fuentes)
-            status.update(label="Listo", state="complete", expanded=False)
+        if es_saludo(pregunta):
+            respuesta = (
+                "¡Hola! 👋 Soy **InvestigaIA**. Escribe cualquier tema, duda o comparación "
+                "que quieras investigar y buscaré fuentes actualizadas en internet para resumírtelas."
+            )
+            st.markdown(respuesta)
+        elif st.session_state.consultas_usadas >= MAX_CONSULTAS:
+            respuesta = "Has alcanzado el límite de consultas por sesión. Recarga la página si necesitas hacer más."
+            st.warning(respuesta)
+        else:
+            with st.status("Investigando...", expanded=True) as status:
+                st.write("Consultando Tavily...")
+                fuentes = buscar_tavily(pregunta, profundo=(modo == "Investigación profunda"))
+                st.write(f"Sintetizando {len(fuentes)} fuentes con Gemini...")
+                respuesta = sintetizar_con_gemini(pregunta, modo, fuentes)
+                status.update(label="Investigación completada", state="complete", expanded=False)
 
-        st.markdown(respuesta)
+            st.markdown(respuesta)
+            if fuentes:
+                with st.expander("Ver fuentes consultadas"):
+                    for i, f in enumerate(fuentes, 1):
+                        st.markdown(f"**[{i}] [{f.get('title', 'Fuente')}]({f.get('url', '')})**")
 
-    st.session_state.consultas += 1
+            st.session_state.consultas_usadas += 1
+
     st.session_state.mensajes.append({"role": "assistant", "content": respuesta})
