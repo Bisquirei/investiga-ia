@@ -1,5 +1,7 @@
 import os
 import re
+import time
+import uuid
 import requests
 import streamlit as st
 from google import genai
@@ -9,7 +11,6 @@ st.set_page_config(page_title="InvestigaIA", page_icon="🔎", layout="centered"
 st.title("🔎 InvestigaIA")
 st.caption("Asistente de investigación con búsqueda web en tiempo real")
 
-# Clientes y claves
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
@@ -19,28 +20,69 @@ if not TAVILY_API_KEY or not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-# Estado de sesión
 MAX_CONSULTAS = 5
-if "mensajes" not in st.session_state:
-    st.session_state.mensajes = []
-if "consultas_usadas" not in st.session_state:
-    st.session_state.consultas_usadas = 0
+VENTANA_RECARGA_SEG = 30 * 60  # 30 minutos
+
+# 1) Detectar visita / mantener ID persistente en la URL para conservar historial al recargar
+vid = st.query_params.get("vid")
+if not vid:
+    vid = uuid.uuid4().hex[:12]
+    st.query_params["vid"] = vid
+
+# Almacén en memoria del proceso (útil mientras el contenedor esté activo)
+@st.cache_resource
+def get_store() -> dict:
+    return {}
+
+store = get_store()
+if vid not in store:
+    store[vid] = {
+        "visitas": 0,
+        "mensajes": [],
+        "consultas_usadas": 0,
+        "reset_at": None,
+    }
+
+# Contar visita una sola vez por sesión de navegador
+if "visita_contada" not in st.session_state:
+    store[vid]["visitas"] += 1
+    st.session_state.visita_contada = True
+
+user_data = store[vid]
+
+# Revisar si ya pasaron los 30 minutos para recargar consultas
+ahora = time.time()
+if user_data["reset_at"] is not None and ahora >= user_data["reset_at"]:
+    user_data["consultas_usadas"] = 0
+    user_data["reset_at"] = None
+
+
+def formato_restante(segundos: float) -> str:
+    total = max(0, int(segundos))
+    mins, segs = divmod(total, 60)
+    return f"{mins:02d}:{segs:02d}"
+
 
 # Barra lateral
 with st.sidebar:
+    st.caption(f"ID de sesión: `{vid}` · Visitas: **{user_data['visitas']}**")
     modo = st.radio(
         "Modo de respuesta",
         ["Resumen rápido", "Investigación profunda", "Comparador"],
     )
-    restantes = max(0, MAX_CONSULTAS - st.session_state.consultas_usadas)
+    restantes = max(0, MAX_CONSULTAS - user_data["consultas_usadas"])
     st.metric("Consultas restantes", restantes)
+
+    if user_data["reset_at"] is not None and ahora < user_data["reset_at"]:
+        rest_str = formato_restante(user_data["reset_at"] - ahora)
+        st.warning(f"Próxima recarga en 30 minutos (tiempo restante: **{rest_str}**).")
+
     if st.button("Limpiar historial"):
-        st.session_state.mensajes = []
+        user_data["mensajes"] = []
         st.rerun()
 
 
 def es_saludo(texto: str) -> bool:
-    """Detecta si el mensaje es solo un saludo corto sin una pregunta de investigación."""
     limpio = re.sub(r"[¡!¿?.,;:]", "", texto.lower()).strip()
     saludos = {
         "hola", "holi", "holaa", "holaaa", "hey", "ey", "hello", "hi",
@@ -58,6 +100,35 @@ def es_saludo(texto: str) -> bool:
     return False
 
 
+def construir_query_con_contexto(pregunta: str, historial: list[dict]) -> str:
+    """Convierte seguimientos como 'y cómo funciona exactamente' en una búsqueda anclada al tema previo."""
+    ultimos = historial[-6:]
+    if not ultimos:
+        return pregunta
+
+    resumen_previo = "\n".join(
+        f"{m['role']}: {m['content'][:280]}" for m in ultimos
+    )
+    prompt = f"""Reescribe la última pregunta del usuario para que sea una consulta de búsqueda web autocontenida,
+manteniendo ESTRICTAMENTE el mismo tema y entidad de la conversación anterior. No cambies de tema.
+Devuelve SOLO la consulta final (máximo 15 palabras).
+
+Conversación reciente:
+{resumen_previo}
+
+Nueva pregunta: {pregunta}
+Consulta de búsqueda:"""
+    try:
+        resp = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+        )
+        query = (resp.text or "").strip().strip('"')
+        return query if query else pregunta
+    except Exception:
+        return pregunta
+
+
 def buscar_tavily(query: str, profundo: bool = False) -> list[dict]:
     url = "https://api.tavily.com/search"
     payload = {
@@ -71,20 +142,29 @@ def buscar_tavily(query: str, profundo: bool = False) -> list[dict]:
     return resp.json().get("results", [])
 
 
-def sintetizar_con_gemini(pregunta: str, modo: str, fuentes: list[dict]) -> str:
+def sintetizar_con_gemini(pregunta: str, query_usada: str, modo: str, fuentes: list[dict], historial: list[dict]) -> str:
     contexto = "\n\n".join(
         f"[{i+1}] {f.get('title', 'Sin título')} ({f.get('url', '')})\n{f.get('content', '')}"
         for i, f in enumerate(fuentes)
+    )
+    memoria = "\n".join(
+        f"{'Usuario' if m['role'] == 'user' else 'Asistente'}: {m['content'][:400]}"
+        for m in historial[-6:]
     )
     instrucciones = {
         "Resumen rápido": "Responde en español de forma clara, directa y breve usando viñetas. Cita las fuentes con [1], [2], etc.",
         "Investigación profunda": "Redacta un análisis detallado y bien estructurado en español con subtítulos. Cita las fuentes con [1], [2], etc.",
         "Comparador": "Compara las opciones o posturas encontradas en una tabla Markdown y concluye con puntos clave. Cita las fuentes con [1], [2], etc.",
     }
-    prompt = f"""Eres un asistente de investigación. Usa únicamente la información de las fuentes proporcionadas.
+    prompt = f"""Eres un asistente de investigación. Continúa el hilo exacto de la conversación sin desviarte a otros temas.
+Usa las fuentes proporcionadas para respaldar los hechos y cita con [1], [2], etc.
 Instrucción de formato: {instrucciones[modo]}
 
-Pregunta del usuario: {pregunta}
+Historial reciente:
+{memoria}
+
+Pregunta actual: {pregunta}
+Consulta de búsqueda aplicada: {query_usada}
 
 Fuentes:
 {contexto}
@@ -99,41 +179,17 @@ Fuentes:
         return f"Hubo un problema al generar la respuesta con Gemini: `{e}`"
 
 
-# Mostrar historial
-for msg in st.session_state.mensajes:
+# Mostrar historial guardado
+for msg in user_data["mensajes"]:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
 # Entrada del usuario
 if pregunta := st.chat_input("¿Qué quieres investigar hoy?"):
-    st.session_state.mensajes.append({"role": "user", "content": pregunta})
+    user_data["mensajes"].append({"role": "user", "content": pregunta})
     with st.chat_message("user"):
         st.markdown(pregunta)
 
     with st.chat_message("assistant"):
-        if es_saludo(pregunta):
-            respuesta = (
-                "¡Hola! 👋 Soy **InvestigaIA**. Escribe cualquier tema, duda o comparación "
-                "que quieras investigar y buscaré fuentes actualizadas en internet para resumírtelas."
-            )
-            st.markdown(respuesta)
-        elif st.session_state.consultas_usadas >= MAX_CONSULTAS:
-            respuesta = "Has alcanzado el límite de consultas por sesión. Recarga la página si necesitas hacer más."
-            st.warning(respuesta)
-        else:
-            with st.status("Investigando...", expanded=True) as status:
-                st.write("Consultando Tavily...")
-                fuentes = buscar_tavily(pregunta, profundo=(modo == "Investigación profunda"))
-                st.write(f"Sintetizando {len(fuentes)} fuentes con Gemini...")
-                respuesta = sintetizar_con_gemini(pregunta, modo, fuentes)
-                status.update(label="Investigación completada", state="complete", expanded=False)
-
-            st.markdown(respuesta)
-            if fuentes:
-                with st.expander("Ver fuentes consultadas"):
-                    for i, f in enumerate(fuentes, 1):
-                        st.markdown(f"**[{i}] [{f.get('title', 'Fuente')}]({f.get('url', '')})**")
-
-            st.session_state.consultas_usadas += 1
-
-    st.session_state.mensajes.append({"role": "assistant", "content": respuesta})
+        ahora = time.time()
+        if user_data["reset_at"] is not None and ahora < user_
